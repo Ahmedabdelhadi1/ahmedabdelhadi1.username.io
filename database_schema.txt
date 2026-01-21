@@ -1,0 +1,504 @@
+================================================================================
+                    SMARTSERVE SYSTEM - DATABASE SCHEMA
+================================================================================
+                          Restaurant Management System
+                             Database Design Document
+================================================================================
+
+TABLE OF CONTENTS:
+1. Users Table
+2. Ingredients (Inventory) Table
+3. Sales Data Table
+4. Wastage Log Table
+5. Suppliers Table
+6. Orders Table
+7. Order Items Table
+8. Meal Items (Menu) Table
+9. Forecast Data Table
+10. Settings Table
+11. Relationships and Constraints
+
+
+================================================================================
+1. USERS TABLE
+================================================================================
+Table Name: users
+
+Columns:
+--------
+user_id             INT             PRIMARY KEY, AUTO_INCREMENT
+email               VARCHAR(255)    UNIQUE, NOT NULL
+password_hash       VARCHAR(255)    NOT NULL
+name                VARCHAR(100)    NOT NULL
+role                ENUM('owner', 'kitchen', 'supplier')    NOT NULL
+phone_number        VARCHAR(20)
+address             TEXT
+created_at          TIMESTAMP       DEFAULT CURRENT_TIMESTAMP
+updated_at          TIMESTAMP       DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP
+last_login          TIMESTAMP
+is_active           BOOLEAN         DEFAULT TRUE
+
+Indexes:
+--------
+PRIMARY KEY (user_id)
+UNIQUE INDEX idx_email (email)
+INDEX idx_role (role)
+
+Description:
+------------
+Stores user authentication and profile information for three types of users:
+- Restaurant Owner/Manager (full access)
+- Kitchen Staff (operational access)
+- Supplier (order management access)
+
+
+================================================================================
+2. INGREDIENTS (INVENTORY) TABLE
+================================================================================
+Table Name: ingredients
+
+Columns:
+--------
+ingredient_id       INT             PRIMARY KEY, AUTO_INCREMENT
+name                VARCHAR(100)    NOT NULL
+current_stock       DECIMAL(10,2)   NOT NULL, DEFAULT 0
+unit                VARCHAR(20)     NOT NULL (e.g., 'kg', 'L', 'pieces')
+minimum_level       DECIMAL(10,2)   NOT NULL
+predicted_need      DECIMAL(10,2)   DEFAULT 0
+suggested_order     DECIMAL(10,2)   DEFAULT 0
+status              ENUM('ok', 'shortage')  DEFAULT 'ok'
+last_updated        DATE            NOT NULL
+cost_per_unit       DECIMAL(10,2)   DEFAULT 0
+category            VARCHAR(50)     (e.g., 'Spices', 'Vegetables', 'Meat', 'Dairy')
+created_at          TIMESTAMP       DEFAULT CURRENT_TIMESTAMP
+updated_at          TIMESTAMP       DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP
+
+Indexes:
+--------
+PRIMARY KEY (ingredient_id)
+INDEX idx_name (name)
+INDEX idx_status (status)
+INDEX idx_category (category)
+
+Description:
+------------
+Tracks all ingredients/items in inventory with current stock levels, minimum
+required levels, and AI-predicted ordering needs.
+
+
+================================================================================
+3. SALES DATA TABLE
+================================================================================
+Table Name: sales_data
+
+Columns:
+--------
+sale_id             INT             PRIMARY KEY, AUTO_INCREMENT
+date                DATE            NOT NULL
+meal_item_id        INT             FOREIGN KEY REFERENCES meal_items(meal_item_id)
+item_sold           VARCHAR(100)    NOT NULL
+quantity            INT             NOT NULL
+revenue             DECIMAL(10,2)   NOT NULL
+payment_method      ENUM('cash', 'card', 'digital')
+order_type          ENUM('dine-in', 'takeaway', 'delivery')
+created_at          TIMESTAMP       DEFAULT CURRENT_TIMESTAMP
+created_by          INT             FOREIGN KEY REFERENCES users(user_id)
+
+Indexes:
+--------
+PRIMARY KEY (sale_id)
+INDEX idx_date (date)
+INDEX idx_meal_item (meal_item_id)
+INDEX idx_item_sold (item_sold)
+
+Description:
+------------
+Records all sales transactions with details about what was sold, quantity,
+and revenue generated.
+
+
+================================================================================
+4. WASTAGE LOG TABLE
+================================================================================
+Table Name: wastage_log
+
+Columns:
+--------
+wastage_id          INT             PRIMARY KEY, AUTO_INCREMENT
+ingredient_id       INT             FOREIGN KEY REFERENCES ingredients(ingredient_id)
+item                VARCHAR(100)    NOT NULL
+quantity            DECIMAL(10,2)   NOT NULL
+reason              ENUM('Spoiled', 'Expired', 'Contaminated', 'Damaged', 'Over-prepared')
+date                DATE            NOT NULL
+estimated_cost      DECIMAL(10,2)
+recorded_by         INT             FOREIGN KEY REFERENCES users(user_id)
+notes               TEXT
+created_at          TIMESTAMP       DEFAULT CURRENT_TIMESTAMP
+
+Indexes:
+--------
+PRIMARY KEY (wastage_id)
+INDEX idx_date (date)
+INDEX idx_ingredient (ingredient_id)
+INDEX idx_reason (reason)
+
+Description:
+------------
+Tracks food wastage for cost analysis and operational improvement.
+
+
+================================================================================
+5. SUPPLIERS TABLE
+================================================================================
+Table Name: suppliers
+
+Columns:
+--------
+supplier_id         INT             PRIMARY KEY, AUTO_INCREMENT
+supplier_name       VARCHAR(100)    NOT NULL
+contact_person      VARCHAR(100)
+email               VARCHAR(255)
+phone_number        VARCHAR(20)
+address             TEXT
+city                VARCHAR(50)
+rating              DECIMAL(3,2)    DEFAULT 0.00 (out of 5.00)
+is_active           BOOLEAN         DEFAULT TRUE
+created_at          TIMESTAMP       DEFAULT CURRENT_TIMESTAMP
+updated_at          TIMESTAMP       DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP
+
+Indexes:
+--------
+PRIMARY KEY (supplier_id)
+INDEX idx_supplier_name (supplier_name)
+INDEX idx_is_active (is_active)
+
+Description:
+------------
+Stores information about suppliers who provide ingredients to the restaurant.
+
+
+================================================================================
+6. ORDERS TABLE
+================================================================================
+Table Name: orders
+
+Columns:
+--------
+order_id            VARCHAR(20)     PRIMARY KEY (e.g., 'ORD-001')
+supplier_id         INT             FOREIGN KEY REFERENCES suppliers(supplier_id)
+restaurant_name     VARCHAR(100)
+order_date          DATE            NOT NULL
+delivery_date       DATE
+total_items         INT             NOT NULL
+status              ENUM('pending', 'confirmed', 'delivered', 'cancelled')  NOT NULL
+total_cost          DECIMAL(10,2)   NOT NULL
+created_by          INT             FOREIGN KEY REFERENCES users(user_id)
+notes               TEXT
+created_at          TIMESTAMP       DEFAULT CURRENT_TIMESTAMP
+updated_at          TIMESTAMP       DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP
+
+Indexes:
+--------
+PRIMARY KEY (order_id)
+INDEX idx_supplier (supplier_id)
+INDEX idx_status (status)
+INDEX idx_order_date (order_date)
+
+Description:
+------------
+Tracks orders placed to suppliers for ingredient restocking.
+
+
+================================================================================
+7. ORDER ITEMS TABLE
+================================================================================
+Table Name: order_items
+
+Columns:
+--------
+order_item_id       INT             PRIMARY KEY, AUTO_INCREMENT
+order_id            VARCHAR(20)     FOREIGN KEY REFERENCES orders(order_id)
+ingredient_id       INT             FOREIGN KEY REFERENCES ingredients(ingredient_id)
+ingredient          VARCHAR(100)    NOT NULL
+quantity            DECIMAL(10,2)   NOT NULL
+unit                VARCHAR(20)     NOT NULL
+price               DECIMAL(10,2)   NOT NULL
+subtotal            DECIMAL(10,2)   NOT NULL (quantity * price)
+
+Indexes:
+--------
+PRIMARY KEY (order_item_id)
+INDEX idx_order (order_id)
+INDEX idx_ingredient (ingredient_id)
+
+Description:
+------------
+Contains line items for each order, detailing which ingredients were ordered
+and at what quantities and prices.
+
+
+================================================================================
+8. MEAL ITEMS (MENU) TABLE
+================================================================================
+Table Name: meal_items
+
+Columns:
+--------
+meal_item_id        INT             PRIMARY KEY, AUTO_INCREMENT
+name                VARCHAR(100)    NOT NULL
+description         TEXT
+category            VARCHAR(50)     (e.g., 'Main Course', 'Appetizer', 'Beverage')
+price               DECIMAL(10,2)   NOT NULL
+is_available        BOOLEAN         DEFAULT TRUE
+preparation_time    INT             (in minutes)
+popularity_score    INT             DEFAULT 0
+created_at          TIMESTAMP       DEFAULT CURRENT_TIMESTAMP
+updated_at          TIMESTAMP       DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP
+
+Indexes:
+--------
+PRIMARY KEY (meal_item_id)
+INDEX idx_name (name)
+INDEX idx_category (category)
+INDEX idx_is_available (is_available)
+
+Description:
+------------
+Restaurant menu items/dishes that are sold to customers.
+
+
+================================================================================
+9. MEAL RECIPES TABLE (JUNCTION TABLE)
+================================================================================
+Table Name: meal_recipes
+
+Columns:
+--------
+recipe_id           INT             PRIMARY KEY, AUTO_INCREMENT
+meal_item_id        INT             FOREIGN KEY REFERENCES meal_items(meal_item_id)
+ingredient_id       INT             FOREIGN KEY REFERENCES ingredients(ingredient_id)
+quantity_required   DECIMAL(10,2)   NOT NULL
+unit                VARCHAR(20)     NOT NULL
+
+Indexes:
+--------
+PRIMARY KEY (recipe_id)
+INDEX idx_meal_item (meal_item_id)
+INDEX idx_ingredient (ingredient_id)
+
+Description:
+------------
+Links meals to their ingredient requirements (recipe details).
+This helps with automatic inventory deduction and forecasting.
+
+
+================================================================================
+10. FORECAST DATA TABLE
+================================================================================
+Table Name: forecast_data
+
+Columns:
+--------
+forecast_id         INT             PRIMARY KEY, AUTO_INCREMENT
+ingredient_id       INT             FOREIGN KEY REFERENCES ingredients(ingredient_id)
+forecast_date       DATE            NOT NULL
+predicted_usage     DECIMAL(10,2)   NOT NULL
+confidence_level    DECIMAL(5,2)    (percentage, e.g., 85.50)
+based_on_period     VARCHAR(50)     (e.g., 'Last 30 days', 'Last 90 days')
+generated_at        TIMESTAMP       DEFAULT CURRENT_TIMESTAMP
+generated_by        INT             FOREIGN KEY REFERENCES users(user_id)
+
+Indexes:
+--------
+PRIMARY KEY (forecast_id)
+INDEX idx_ingredient (ingredient_id)
+INDEX idx_forecast_date (forecast_date)
+
+Description:
+------------
+Stores AI-generated forecasting data for ingredient requirements
+based on historical sales patterns.
+
+
+================================================================================
+11. SETTINGS TABLE
+================================================================================
+Table Name: settings
+
+Columns:
+--------
+setting_id          INT             PRIMARY KEY, AUTO_INCREMENT
+user_id             INT             FOREIGN KEY REFERENCES users(user_id), NULL for global settings
+setting_key         VARCHAR(100)    NOT NULL
+setting_value       TEXT            NOT NULL
+setting_type        ENUM('user', 'system', 'global')    DEFAULT 'user'
+description         VARCHAR(255)
+updated_at          TIMESTAMP       DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP
+
+Indexes:
+--------
+PRIMARY KEY (setting_id)
+INDEX idx_user (user_id)
+INDEX idx_key (setting_key)
+UNIQUE INDEX idx_user_key (user_id, setting_key)
+
+Description:
+------------
+Stores user preferences and system configuration settings.
+
+
+================================================================================
+12. NOTIFICATIONS TABLE
+================================================================================
+Table Name: notifications
+
+Columns:
+--------
+notification_id     INT             PRIMARY KEY, AUTO_INCREMENT
+user_id             INT             FOREIGN KEY REFERENCES users(user_id)
+title               VARCHAR(255)    NOT NULL
+message             TEXT            NOT NULL
+type                ENUM('info', 'warning', 'alert', 'success')    NOT NULL
+is_read             BOOLEAN         DEFAULT FALSE
+priority            ENUM('low', 'medium', 'high', 'critical')      DEFAULT 'medium'
+related_entity      VARCHAR(50)     (e.g., 'ingredient', 'order', 'sale')
+related_entity_id   INT
+created_at          TIMESTAMP       DEFAULT CURRENT_TIMESTAMP
+
+Indexes:
+--------
+PRIMARY KEY (notification_id)
+INDEX idx_user (user_id)
+INDEX idx_is_read (is_read)
+INDEX idx_created_at (created_at)
+
+Description:
+------------
+Stores system notifications for users about low stock, order updates, etc.
+
+
+================================================================================
+                        DATABASE RELATIONSHIPS
+================================================================================
+
+1. Users → Sales Data
+   - One user can record many sales (created_by)
+   
+2. Users → Orders
+   - One user can create many orders (created_by)
+   
+3. Users → Wastage Log
+   - One user can record many wastage entries (recorded_by)
+
+4. Users → Notifications
+   - One user can have many notifications
+
+5. Suppliers → Orders
+   - One supplier can have many orders
+   
+6. Orders → Order Items
+   - One order contains many order items (1-to-many)
+   
+7. Ingredients → Order Items
+   - One ingredient can appear in many order items
+   
+8. Ingredients → Wastage Log
+   - One ingredient can have many wastage entries
+   
+9. Ingredients → Forecast Data
+   - One ingredient can have many forecast entries
+
+10. Meal Items → Sales Data
+    - One meal item can have many sales records
+
+11. Meal Items → Meal Recipes
+    - One meal item can have many ingredients (many-to-many via meal_recipes)
+
+12. Ingredients → Meal Recipes
+    - One ingredient can be used in many meal items (many-to-many via meal_recipes)
+
+
+================================================================================
+                        SAMPLE QUERIES
+================================================================================
+
+-- Get all low stock items
+SELECT * FROM ingredients WHERE status = 'shortage' AND current_stock < minimum_level;
+
+-- Get total sales for a date range
+SELECT SUM(revenue) as total_revenue, SUM(quantity) as total_items_sold 
+FROM sales_data 
+WHERE date BETWEEN '2025-10-01' AND '2025-10-31';
+
+-- Get pending orders with supplier details
+SELECT o.*, s.supplier_name, s.contact_person, s.phone_number
+FROM orders o
+JOIN suppliers s ON o.supplier_id = s.supplier_id
+WHERE o.status = 'pending';
+
+-- Get wastage cost for the month
+SELECT SUM(quantity * estimated_cost) as total_wastage_cost
+FROM wastage_log
+WHERE MONTH(date) = MONTH(CURRENT_DATE);
+
+-- Get top selling items
+SELECT item_sold, SUM(quantity) as total_sold, SUM(revenue) as total_revenue
+FROM sales_data
+GROUP BY item_sold
+ORDER BY total_sold DESC
+LIMIT 5;
+
+-- Get ingredients needed for a meal
+SELECT m.name, i.name as ingredient, mr.quantity_required, mr.unit
+FROM meal_items m
+JOIN meal_recipes mr ON m.meal_item_id = mr.meal_item_id
+JOIN ingredients i ON mr.ingredient_id = i.ingredient_id
+WHERE m.name = 'Chicken Biryani';
+
+
+================================================================================
+                        ADDITIONAL NOTES
+================================================================================
+
+1. Currency: All monetary values should be stored in PKR (Pakistani Rupees)
+
+2. Data Types:
+   - Use DECIMAL for monetary values and quantities to avoid floating point errors
+   - Use ENUM for fixed choices to ensure data integrity
+   - Use TIMESTAMP for automatic tracking of record creation/updates
+
+3. Constraints:
+   - All foreign keys should have ON DELETE CASCADE or ON DELETE SET NULL
+     as appropriate for the business logic
+   - Add CHECK constraints where needed (e.g., current_stock >= 0)
+
+4. Security:
+   - Password should always be stored as hash (bcrypt recommended)
+   - Implement role-based access control at application level
+   - Use prepared statements to prevent SQL injection
+
+5. Performance:
+   - Add indexes on frequently queried columns (date, status, etc.)
+   - Consider partitioning for large tables like sales_data
+   - Implement caching for frequently accessed data
+
+6. Backup & Maintenance:
+   - Schedule daily backups of the database
+   - Implement soft deletes for critical data (add deleted_at column)
+   - Archive old data periodically (sales older than 2 years)
+
+7. Future Enhancements:
+   - Add table for customer information
+   - Add table for employee attendance/shifts
+   - Add table for expense tracking
+   - Add table for table reservations (if dine-in service)
+   - Add audit log table for tracking all changes
+
+
+================================================================================
+                            END OF SCHEMA
+================================================================================
+Version: 1.0
+Last Updated: 2025-12-10
+System: SmartServe Restaurant Management System
+================================================================================
